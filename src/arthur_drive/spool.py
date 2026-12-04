@@ -394,11 +394,21 @@ class Spool:
 
     def complete(self, op_id: int, result: Dict[str, Any]) -> bool:
         with self._write() as conn:
+            now = self._now()
             changed = conn.execute(
                 "UPDATE ops SET state = 'done', finished_at = ?, result = ?, next_attempt_at = NULL, "
                 "error_status = NULL, error_code = NULL, error_message = NULL WHERE id = ? AND state = 'pending'",
-                (self._now(), json.dumps(result, ensure_ascii=False), op_id),
+                (now, json.dumps(result, ensure_ascii=False), op_id),
             ).rowcount
+            if changed == 1:
+                # 比它舊、被拒絕的寫入（同一個位置、它底下或它的上層）之後重送會蓋掉這一筆：不再送（見 retry）。
+                row = conn.execute("SELECT path FROM ops WHERE id = ?", (op_id,)).fetchone()
+                path = row[0]
+                conn.execute(
+                    "UPDATE ops SET state = 'superseded', finished_at = ? WHERE id < ? AND state = 'blocked' AND ("
+                    "path = ? OR substr(path, 1, ?) = ? OR substr(?, 1, length(path) + 1) = path || '/')",
+                    (now, op_id, path, len(path) + 1, path + "/", path),
+                )
         return changed == 1
 
     def block(self, op_id: int, *, status: Optional[int], code: Optional[str], message: str) -> bool:
@@ -429,15 +439,39 @@ class Spool:
             ).rowcount
 
     def retry(self, op_id: Optional[int] = None) -> int:
-        """被拒絕的寫入重新排回去（保留原本的順序）；不給 op_id 就是全部。"""
-        reset = (
-            "UPDATE ops SET state = 'pending', attempts = 0, next_attempt_at = NULL, finished_at = NULL, "
-            "error_status = NULL, error_code = NULL, error_message = NULL WHERE state = 'blocked'"
-        )
+        """被拒絕的寫入重新排回去（保留原本的順序）；不給 op_id 就是全部。回傳排回去幾筆。
+
+        被拒絕的那一筆不擋後面的寫入：它被拒絕之後，同一個位置（或它底下、它的上層）可能又有新的寫入，
+        而且已經送到了。這時舊的那一筆照原本的順序重送，會蓋掉比它新的意圖（例如舊的「刪除資料夾」
+        把之後才放進去的檔案一起刪掉），所以改標成 superseded（被後來的寫入取代），不再送。
+        新的寫入送到時（complete）就會這樣標；這裡再查一次，涵蓋這個規則之前就送到的。
+        還沒送到的新寫入不算：排回去之後舊的先送、新的後送，順序本來就對。
+        """
         with self._write() as conn:
             if op_id is None:
-                return conn.execute(reset).rowcount
-            return conn.execute(reset + " AND id = ?", (op_id,)).rowcount
+                rows = conn.execute("SELECT id, path FROM ops WHERE state = 'blocked'").fetchall()
+            else:
+                rows = conn.execute("SELECT id, path FROM ops WHERE state = 'blocked' AND id = ?", (op_id,)).fetchall()
+            now = self._now()
+            reset = 0
+            for row in rows:
+                path = row[1]
+                newer = conn.execute(
+                    "SELECT 1 FROM ops WHERE id > ? AND state = 'done' AND ("
+                    "path = ? OR substr(path, 1, ?) = ? OR substr(?, 1, length(path) + 1) = path || '/') LIMIT 1",
+                    (row[0], path, len(path) + 1, path + "/", path),
+                ).fetchone()
+                if newer is not None:
+                    conn.execute(
+                        "UPDATE ops SET state = 'superseded', finished_at = ? WHERE id = ?", (now, row[0])
+                    )
+                    continue
+                reset += conn.execute(
+                    "UPDATE ops SET state = 'pending', attempts = 0, next_attempt_at = NULL, finished_at = NULL, "
+                    "error_status = NULL, error_code = NULL, error_message = NULL WHERE id = ?",
+                    (row[0],),
+                ).rowcount
+            return reset
 
     def drop(self, op_id: int) -> bool:
         with self._write() as conn:

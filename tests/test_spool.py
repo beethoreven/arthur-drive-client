@@ -225,3 +225,38 @@ def test_collect(spool, clock):
     assert stats["orphans"] == 2 and not orphan.exists() and not part.exists()
     assert stats["rows"] == 2, "送達與被取代超過一天的紀錄刪掉"
     assert spool.blob_path(spool.get(keep.id)).exists(), "還沒送的不動"
+
+
+def test_a_rejected_delete_is_not_replayed_over_newer_writes(spool):
+    """被拒絕的「刪除資料夾」之後，又有新的檔案放進那個資料夾而且送到了：舊的刪除不再送，不然會把新檔一起刪掉。"""
+    old_delete = spool.add_delete("D")
+    spool.block(old_delete.id, status=409, code="conflict", message="衝突")
+    newer = spool.add_put("D/x.txt", b"new")
+    assert spool.head().id == newer.id, "被拒絕的那一筆不擋後面的寫入"
+    assert spool.complete(newer.id, {"state": "created"})
+    assert spool.get(old_delete.id).state == "superseded"
+    assert spool.retry() == 0
+    assert spool.head() is None
+
+
+def test_retry_keeps_the_order_when_newer_writes_have_not_been_sent(spool):
+    """新的寫入還沒送到時，舊的照原本的順序排回去：先刪、再放，結果跟原本的意圖一樣。"""
+    old_delete = spool.add_delete("D")
+    spool.block(old_delete.id, status=409, code="conflict", message="衝突")
+    newer = spool.add_put("D/x.txt", b"new")
+    assert spool.retry() == 1
+    assert [op.id for op in spool.ops()] == [old_delete.id, newer.id]
+    assert spool.head().id == old_delete.id
+
+
+def test_retry_also_skips_writes_already_overtaken(spool):
+    """這個規則之前就送到的新寫入：retry 時再查一次。"""
+    old_delete = spool.add_delete("D")
+    spool.block(old_delete.id, status=409, code="conflict", message="衝突")
+    newer = spool.add_put("D/x.txt", b"new")
+    with spool._write() as conn:
+        conn.execute("UPDATE ops SET state = 'done' WHERE id = ?", (newer.id,))
+    other = spool.add_put("E", b"e")
+    spool.block(other.id, status=409, code="conflict", message="衝突")
+    assert spool.retry() == 1
+    assert spool.get(old_delete.id).state == "superseded" and spool.get(other.id).state == "pending"

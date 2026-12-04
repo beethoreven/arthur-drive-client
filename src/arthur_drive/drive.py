@@ -507,14 +507,18 @@ class Drive:
         return sorted(entries.values(), key=lambda entry: (entry.type != "dir", entry.name.casefold()))
 
     def get(self, remote: str, dest: PathLike) -> Path:
-        """下載到 dest（檔案路徑，或已存在的資料夾）。先寫成暫存檔，完整收到才換名。"""
+        """下載到 dest（檔案路徑，或已存在的資料夾）。先寫成暫存檔，完整收到才換名。
+
+        暫存檔的名稱每次不同（`<檔名>.<隨機>.arthur-part`）：同時有兩個下載到同一個目的地時，
+        不會互相截斷對方寫到一半的暫存檔；最後換名的那一個留下。
+        """
         path = rules.normalize_path(remote)
         target = Path(dest)
         if target.is_dir():
             target = target / _basename(path)
-        part = target.with_name(target.name + ".arthur-part")
+        part = target.with_name(f"{target.name}.{uuid.uuid4().hex[:12]}.arthur-part")
         try:
-            with open(part, "wb") as out:
+            with open(part, "xb") as out:
                 self._fetch(path, out)
                 out.flush()
                 os.fsync(out.fileno())

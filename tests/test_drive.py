@@ -406,7 +406,7 @@ def test_download_resumes_after_drop(drive, host, tmp_path):
     host.drop_download_after = 1000
     target = drive.get("f.bin", tmp_path)
     assert target == tmp_path / "f.bin" and target.read_bytes() == data
-    assert not (tmp_path / "f.bin.arthur-part").exists()
+    assert not list(tmp_path.glob("*.arthur-part")), "暫存檔換名後就不在了"
     resumed = host.stream_headers[-1]
     assert resumed["Range"] == "bytes=1000-" and resumed["If-Range"] == host.etag("f.bin"), "從斷點接續，並確認檔案沒換"
 
@@ -609,3 +609,21 @@ def test_agent_stop_interrupts_the_upload_in_progress(drive, host, monkeypatch):
     assert op.state == "pending" and op.attempts == 0, "中止的那一筆留在佇列，下次再送"
     assert "big.bin" not in host.files
     assert drive.flush().delivered == 1 and host.files["big.bin"] == b"x" * 10, "停的只有背景送件"
+
+
+def test_two_downloads_to_the_same_target_use_separate_temporary_files(drive, host, tmp_path, monkeypatch):
+    """同時下載到同一個目的地：各自寫自己的暫存檔，不會把對方寫到一半的截斷。"""
+    host.write("f.bin", b"a" * 100)
+    opened = []
+    real_open = open
+
+    def spy(file, mode="r", *args, **kwargs):
+        if str(file).endswith(".arthur-part"):
+            opened.append(str(file))
+        return real_open(file, mode, *args, **kwargs)
+
+    monkeypatch.setattr("builtins.open", spy)
+    drive.get("f.bin", tmp_path)
+    drive.get("f.bin", tmp_path)
+    assert len(opened) == 2 and opened[0] != opened[1]
+    assert (tmp_path / "f.bin").read_bytes() == b"a" * 100

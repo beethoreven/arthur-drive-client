@@ -70,7 +70,7 @@ arthur-drive/                      （專案外層，本身不部署）
 - `put` 先把內容複製進 `blobs/`（寫成 `.part`、fsync、換名），再寫進資料庫，所以資料庫裡有的一筆，內容一定是完整的。之後照編號順序送，host 確認收妥（大小與 SHA-256 都對）才標成送達、刪掉複本。程式當掉、電腦重開機，佇列都還在，下次接著送。
 - 刻意的：即使 host 在線，也先複製一份再送。多一次本機的磁碟寫入，換來「`put` 回來之後，這份內容不會因為任何一方當掉而不見」，你的程式之後可以放心修改或刪掉原本的檔案。
 - 參考的做法：persist-queue、Fluent Bit 的檔案緩衝、OpenTelemetry Collector 的持久佇列，都是「取出→處理→確認才移除」，斷線時落地到磁碟並設上限。不同的是它們滿了會丟掉資料；這裡佇列滿了（預設 5 GB）就拒絕新的寫入（`SpoolFull`），舊的不丟，新的也不會被默默丟掉。
-- 照順序送（Workbox Background Sync 的做法）：最前面那一筆在等重試，後面的一起等，所以 host 上最後的結果跟一直在線時相同。被 host 拒絕的那一筆（例如位置跟資料夾衝突）不擋後面的，它停在佇列裡等你處理：重試或丟掉。
+- 照順序送（Workbox Background Sync 的做法）：最前面那一筆在等重試，後面的一起等，所以 host 上最後的結果跟一直在線時相同。被 host 拒絕的那一筆（例如位置跟資料夾衝突）不擋後面的，它停在佇列裡等你處理：重試或丟掉。之後同一個位置（或它底下、它的上層）又有新的寫入、而且送到了，舊的那一筆就自動標成「被取代」，不再送：不然重試時舊的「刪除資料夾」會把之後才放進去的檔案一起刪掉。新的寫入還沒送到時，重試照原本的順序排回去（先舊後新），結果本來就對。
 - 同一路徑有更新的 `put` 時，還沒送出的舊內容就不送了；`delete` 會取代這個路徑與底下所有還沒送出的寫入。「同一路徑」用完全相同的字串比對：host 的檔名不分大小寫，但兩邊判斷大小寫的規則不完全一樣，寧可兩筆都照順序送（結果相同），也不要把不同的檔案誤當成同一個而少送一筆。
 - Syncthing 論壇上有使用者回報：其中一台裝置睡著就不同步，闔上筆電前剛存的檔沒同步到。這裡的寫入先落地才傳，`status` 看得到最久的一筆等了多久，超過 48 小時會提出警告。
 - 踩到的坑：你的程式和背景送件同時第一次打開一個新的佇列時，切換成 WAL 的那一步拿不到鎖會直接失敗，不照連線設定的時間等（實測 6 個行程同時打開，120 次裡失敗 12 次）。改成這一步自己重試，建資料表也放在同一個寫入交易裡，一次只有一個行程在建。
@@ -172,7 +172,7 @@ arthur-drive/                      （專案外層，本身不部署）
 ### 讀取：看得到自己還在排隊的寫入，下載可以接續
 
 - `stat`、`list`、`get`、`read` 會把還沒送出的寫入疊上去：host 不在時存的檔案列得出來（`pending=True`），`get` 直接從佇列拿內容；還沒送出的刪除，會讓那個項目看起來已經不在（`NotFound`）。
-- 下載先寫成 `<檔名>.arthur-part`，完整收到並 fsync 之後才換名，所以目的地不會出現半個檔案。
+- 下載先寫成 `<檔名>.<隨機>.arthur-part`，完整收到並 fsync 之後才換名，所以目的地不會出現半個檔案；暫存檔名每次不同，同時有兩個下載到同一個目的地也不會互相截斷（最後換名的那一個留下）。
 - 下載中斷時用 `Range` 加 `If-Range: <ETag>` 從斷點接續，同一次 `get` 最多接續 3 次；檔案在中斷期間被換掉的話，host 會從頭給，就從頭寫。收到的大小跟 host 說的不符時丟 `IntegrityError`。
 
 ### 路徑：先用 host 的規則檢查，再進佇列
@@ -507,7 +507,7 @@ Where data lives:
 - `put` first copies the content into `blobs/` (written as `.part`, fsynced, renamed) and only then records it in the database, so any write the database lists has complete content. Writes are then sent in id order, and one is marked delivered, and its copy deleted, only after the host confirms it (size and SHA-256 both match). If the program crashes or the PC reboots, the queue is still there and delivery picks up where it left off.
 - Deliberately, the content is copied first even when the host is online. One extra local disk write buys this: once `put` returns, the content cannot be lost because either side crashes, and your program is free to change or delete the original file.
 - Prior approaches: persist-queue, Fluent Bit's filesystem buffering and the OpenTelemetry Collector's persistent queue all do "take → process → remove only on acknowledgement" and buffer to disk with a limit while disconnected. The difference is that they drop data when full; here a full queue (5 GB by default) refuses new writes (`SpoolFull`): old writes are never dropped, and new ones are never dropped silently.
-- In order (Workbox Background Sync's approach): while the first write waits for a retry, the ones behind it wait too, so the final state on the host is the same as if it had been online all along. A write the host rejects (for example, its location clashes with a folder) doesn't hold up the rest; it stays in the queue for you to deal with: retry or drop.
+- In order (Workbox Background Sync's approach): while the first write waits for a retry, the ones behind it wait too, so the final state on the host is the same as if it had been online all along. A write the host rejects (for example, its location clashes with a folder) doesn't hold up the rest; it stays in the queue for you to deal with: retry or drop. Once a newer write to the same location (or below it, or above it) reaches the host, the old one is marked superseded and never sent: otherwise a retried old "delete folder" would also delete files put there later. If the newer write has not been sent yet, a retry puts the old one back in its original order (old first, then new), which gives the right result anyway.
 - A newer `put` to the same path means the older content, if not yet sent, is no longer sent; a `delete` replaces every unsent write to that path and below it. "Same path" means the exact same string: the host's file names are case-insensitive, but the two sides don't apply case rules in exactly the same way, so it is better to send both in order (same result) than to mistake two different files for one and skip a write.
 - Users on the Syncthing forum have reported that nothing syncs while one device sleeps, and that a file saved just before closing a laptop lid never synced. Here writes land locally before they are sent, `status` shows how long the oldest write has waited, and it warns after 48 hours.
 - Bug hit: when your program and the background delivery open a new queue for the first time at the same moment, the switch to WAL fails immediately if it can't get the lock, instead of waiting for the connection's timeout (measured with 6 processes opening at once: 12 failures in 120 runs). That step now retries by itself, and the tables are created inside a single write transaction, so only one process builds them at a time.
@@ -609,7 +609,7 @@ An answer that didn't come from the arthur-drive service (no arthur-drive error 
 ### Reads: your own queued writes are visible; downloads resume
 
 - `stat`, `list`, `get` and `read` overlay unsent writes: files stored while the host was away show up in listings (`pending=True`) and `get` takes their content straight from the queue; an unsent delete makes the item look gone (`NotFound`).
-- Downloads are written to `<name>.arthur-part` and renamed only once complete and fsynced, so a half file never appears at the destination.
+- Downloads are written to `<name>.<random>.arthur-part` and renamed only once complete and fsynced, so a half file never appears at the destination; the temporary name differs every time, so two downloads to the same destination do not truncate each other (the last one to be renamed wins).
 - An interrupted download resumes with `Range` plus `If-Range: <ETag>`, up to 3 times per `get`; if the file was replaced during the interruption, the host sends it from the start and it is rewritten from the start. If the size received doesn't match what the host said, `IntegrityError` is raised.
 
 ### Paths: checked against the host's rules before entering the queue
