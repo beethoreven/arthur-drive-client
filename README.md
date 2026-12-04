@@ -261,7 +261,7 @@ python -m pip install ./arthur-drive-client
 
 - 你的程式有自己的虛擬環境的話（給一個專案專用的一份 Python 與套件，通常是專案裡的 `.venv` 資料夾），把 `python` 換成那個環境裡的 Python：Windows 上是 `.venv\Scripts\python`，macOS／Linux 上是 `.venv/bin/python`。
 - macOS／Linux 沒有 `python` 這個指令的話，用 `python3`。
-- 裝好之後，`python -m arthur_drive --version` 會印出 `arthur-drive 0.1.0`。
+- 裝好之後，`python -m arthur_drive --version` 會印出 `arthur-drive 0.2.0`。
 
 ### 2. 開發這個模組時
 
@@ -698,7 +698,7 @@ python -m pip install ./arthur-drive-client
 
 - If your program has its own virtual environment (a copy of Python and packages just for one project, usually the `.venv` folder in the project), replace `python` with that environment's Python: `.venv\Scripts\python` on Windows, `.venv/bin/python` on macOS/Linux.
 - On macOS/Linux without a `python` command, use `python3`.
-- Once installed, `python -m arthur_drive --version` prints `arthur-drive 0.1.0`.
+- Once installed, `python -m arthur_drive --version` prints `arthur-drive 0.2.0`.
 
 ### 2. When developing this module
 

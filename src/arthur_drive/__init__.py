@@ -7,7 +7,7 @@
     print(result.state, result.message)
 """
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 PROTOCOL_VERSION = 1
 
 from arthur_drive.drive import DeleteResult, Drive, Entry, FlushResult, PutResult, Status  # noqa: E402

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "arthur-drive"
-version = "0.1.0"
+version = "0.2.0"
 description = "阿舍雲的用戶端模組：host 不在線上時先存進本機佇列，回來後自動送達"
 requires-python = ">=3.9"
 # 執行時只用標準函式庫，刻意沒有任何相依套件。
