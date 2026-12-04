@@ -1,0 +1,10 @@
+# 模組本身只用標準函式庫，沒有執行期的相依套件。這份是開發與測試用，
+# 在 arthur-drive-client 資料夾裡執行：
+#   .venv\Scripts\python -m pip install -r requirements-dev.txt
+iniconfig==2.3.1
+packaging==26.4
+pluggy==1.7.0
+Pygments==2.21.0
+pytest==9.2.0
+colorama==0.4.6
+-e .

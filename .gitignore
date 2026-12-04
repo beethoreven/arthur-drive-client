@@ -1,0 +1,10 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv*/
+.pytest_cache/
+*.egg-info/
+
+# 打包成 wheel 時的產出
+build/
+dist/
