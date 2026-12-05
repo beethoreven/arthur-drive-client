@@ -189,6 +189,8 @@ arthur-drive/                      （專案外層，本身不部署）
 - Python 3.9 與 3.10 的 `datetime.fromisoformat` 不認得結尾的 `Z`，而 host 給的時間都是 `…Z`，所以先換成 `+00:00` 再解析。
 - 測試在 Python 3.12 與 3.10 上全部跑過；3.9 只用 3.9 的文法解析過全部原始碼與測試，還沒有實際在 3.9 上執行。
 
+- HTTPS 的信任（`tls.py`）：Windows 上 `ssl.create_default_context()` 會把憑證庫的「中繼憑證授權單位」（CA 區，Windows 順手存下來的中繼憑證）也當成信任的起點：某個根憑證被移除或不再信任之後，它底下存過的中繼憑證在 Python 裡仍然被信任；那裡也常留著過期的交互簽署憑證，OpenSSL 選到它就回「certificate has expired」。所以在 Windows 上只信任「受信任的根憑證授權單位」（ROOT 區）裡可以驗證伺服器的憑證，信任範圍跟 Windows 的根憑證清單一致；代價是沒附上中繼憑證的伺服器會連不上（Tailscale 的 `ts.net` 有附）。其他系統照 Python 的預設。
+
 ### 參考的他人經驗
 
 | 出處 | 他們遇到／學到的 | 這裡怎麼用 |
@@ -261,7 +263,7 @@ python -m pip install ./arthur-drive-client
 
 - 你的程式有自己的虛擬環境的話（給一個專案專用的一份 Python 與套件，通常是專案裡的 `.venv` 資料夾），把 `python` 換成那個環境裡的 Python：Windows 上是 `.venv\Scripts\python`，macOS／Linux 上是 `.venv/bin/python`。
 - macOS／Linux 沒有 `python` 這個指令的話，用 `python3`。
-- 裝好之後，`python -m arthur_drive --version` 會印出 `arthur-drive 0.2.0`。
+- 裝好之後，`python -m arthur_drive --version` 會印出 `arthur-drive 0.3.0`。
 
 ### 2. 開發這個模組時
 
@@ -626,6 +628,8 @@ An answer that didn't come from the arthur-drive service (no arthur-drive error 
 - `datetime.fromisoformat` in Python 3.9 and 3.10 doesn't accept a trailing `Z`, and the host's times all end in `Z`, so it is replaced with `+00:00` before parsing.
 - The tests all pass on Python 3.12 and 3.10; for 3.9, all source and test files have only been parsed with the 3.9 grammar, not actually run on 3.9.
 
+- HTTPS trust (`tls.py`): on Windows, `ssl.create_default_context()` also treats the certificate store's Intermediate Certification Authorities (the CA store, intermediates Windows caches on its own) as trust anchors: after a root is removed or distrusted, intermediates cached under it are still trusted by Python, and expired cross-signed certificates often linger there, which makes OpenSSL report "certificate has expired". So on Windows only the server-authentication certificates in Trusted Root Certification Authorities (the ROOT store) are trusted, matching Windows' own root list; the cost is that servers which don't send their intermediates can't be reached (Tailscale's `ts.net` does send them). Other systems use Python's default.
+
 ### Prior Art
 
 | Source | What they ran into / learned | How it's used here |
@@ -698,7 +702,7 @@ python -m pip install ./arthur-drive-client
 
 - If your program has its own virtual environment (a copy of Python and packages just for one project, usually the `.venv` folder in the project), replace `python` with that environment's Python: `.venv\Scripts\python` on Windows, `.venv/bin/python` on macOS/Linux.
 - On macOS/Linux without a `python` command, use `python3`.
-- Once installed, `python -m arthur_drive --version` prints `arthur-drive 0.2.0`.
+- Once installed, `python -m arthur_drive --version` prints `arthur-drive 0.3.0`.
 
 ### 2. When developing this module
 

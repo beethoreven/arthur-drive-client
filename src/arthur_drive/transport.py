@@ -24,6 +24,7 @@ from urllib.parse import urlsplit
 
 from arthur_drive import rules
 from arthur_drive.errors import ConfigError
+from arthur_drive.tls import default_context
 
 CHUNK = 256 * 1024
 MAX_SMALL_BODY = 16 * 1024 * 1024
@@ -182,7 +183,7 @@ class HttpTransport:
         self._user_agent = user_agent
         self._connect_timeout = connect_timeout
         self._stall_timeout = stall_timeout
-        self._ssl = ssl_context or (ssl.create_default_context() if self._https else None)
+        self._ssl = ssl_context or (default_context() if self._https else None)
         self._idle: List[http.client.HTTPConnection] = []
         self._guard = threading.Lock()
         self._closed = False
