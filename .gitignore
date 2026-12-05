@@ -8,3 +8,8 @@ __pycache__/
 # 打包成 wheel 時的產出
 build/
 dist/
+
+# Claude Code 的本機檔案，不進版控。
+CLAUDE.md
+CLAUDE.local.md
+.claude/
