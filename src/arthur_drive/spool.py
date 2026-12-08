@@ -46,7 +46,6 @@ LOCK_TIMEOUT = 30.0
 
 PENDING, BLOCKED, DONE, SUPERSEDED, DROPPED = "pending", "blocked", "done", "superseded", "dropped"
 OPEN_STATES = (PENDING, BLOCKED)
-SETTLED_STATES = (DONE, SUPERSEDED, DROPPED)
 
 Source = Union[str, "os.PathLike[str]", bytes, bytearray, memoryview, BinaryIO]
 

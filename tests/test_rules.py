@@ -89,7 +89,5 @@ def test_backoff():
     assert rules.backoff(1, 99999, HALF) == dt.timedelta(hours=1)
 
 
-def test_path_helpers():
-    assert rules.ancestors("a/b/c") == ["a", "a/b"]
-    assert rules.parent_of("a/b/c") == "a/b" and rules.parent_of("a") == ""
+def test_format_bytes():
     assert rules.format_bytes(512) == "512 bytes" and rules.format_bytes(5 * 1024**3) == "5.0 GB"

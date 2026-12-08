@@ -12,7 +12,7 @@ from __future__ import annotations
 import datetime as dt
 import random
 import unicodedata
-from typing import Callable, List, Optional, Sequence, Tuple
+from typing import Callable, Optional, Sequence, Tuple
 
 Span = Tuple[dt.datetime, dt.datetime]
 
@@ -207,13 +207,3 @@ def _check_segment(segment: str, raw: str) -> None:
     stem = segment.split(".", 1)[0].rstrip(" ").upper()
     if stem in _DEVICE_NAMES or segment.upper() in _DEVICE_NAMES:
         raise ValueError(f"「{segment}」是 Windows 保留給裝置的名稱")
-
-
-def ancestors(path: str) -> List[str]:
-    """a/b/c → [a, a/b]"""
-    parts = path.split("/")
-    return ["/".join(parts[:index]) for index in range(1, len(parts))]
-
-
-def parent_of(path: str) -> str:
-    return path.rsplit("/", 1)[0] if "/" in path else ""
