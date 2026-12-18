@@ -177,6 +177,19 @@ def test_limit_counts_blobs_and_rejects_without_leftovers(tmp_path, clock):
     spool.close()
 
 
+def test_limit_holds_when_two_writers_counted_before_either_saved(tmp_path, clock, monkeypatch):
+    """兩個行程（或執行緒）同時排寫入：各自開始時數的用量都還沒算到對方，存進來時要再數一次（tells_check 2026-12-18）。"""
+    first = Spool(tmp_path / "spool", clock=clock, limit=10)
+    second = Spool(tmp_path / "spool", clock=clock, limit=10)
+    first.add_put("a", b"x" * 6)
+    monkeypatch.setattr(second, "used_bytes", lambda: 0)  # 開始時數到的是 first 存進來之前的用量
+    with pytest.raises(SpoolFull):
+        second.add_put("b", b"y" * 5)
+    assert len(list(second.blobs.iterdir())) == 1 and first.used_bytes() == 6, "被擋下的內容沒有留下來"
+    first.close()
+    second.close()
+
+
 def test_lease(spool, clock):
     assert spool.acquire("A")
     assert not spool.acquire("B"), "A 拿著時 B 拿不到"

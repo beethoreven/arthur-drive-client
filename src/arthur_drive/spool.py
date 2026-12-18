@@ -286,6 +286,14 @@ class Spool:
         blob, size, digest = self._store(source)
         try:
             with self._write() as conn:
+                # 寫進來之前數的用量，跟別的行程或執行緒同時排的寫入互相看不到：在寫入的交易裡（行程之間也互斥）
+                # 再數一次，超過就不收（tells_check 2026-12-18：同時排可以稍微超過上限）。
+                used = int(conn.execute("SELECT COALESCE(SUM(size), 0) FROM ops WHERE blob IS NOT NULL").fetchone()[0])
+                if used + size > self.limit:
+                    raise SpoolFull(
+                        f"本機佇列已滿（上限 {rules.format_bytes(self.limit)}，已用 {rules.format_bytes(used)}），"
+                        "這次的寫入沒有存進來。等 host 上線把佇列送出去，或用 queue 指令清掉不要的寫入"
+                    )
                 now = self._now()
                 conn.execute(
                     "UPDATE ops SET state = 'superseded', finished_at = ? "
