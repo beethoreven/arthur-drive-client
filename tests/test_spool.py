@@ -273,3 +273,30 @@ def test_retry_also_skips_writes_already_overtaken(spool):
     spool.block(other.id, status=409, code="conflict", message="衝突")
     assert spool.retry() == 1
     assert spool.get(old_delete.id).state == "superseded" and spool.get(other.id).state == "pending"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows 靠家目錄本身的權限")
+def test_queued_content_is_readable_only_by_its_owner(tmp_path):
+    def mode(path):
+        return path.stat().st_mode & 0o777
+
+    old_umask = os.umask(0o022)  # 一般的設定：不特別指定的話，別人都讀得到
+    try:
+        directory = tmp_path / "spool"
+        spool = Spool(directory)
+        op = spool.add_put("a.txt", b"secret")
+        assert mode(directory) == 0o700 and mode(spool.blobs) == 0o700
+        assert mode(spool.blob_path(op)) == 0o600
+        assert {mode(path) for path in directory.glob("spool.db*")} == {0o600}
+        spool.close()
+
+        # 舊版建的佇列：再打開時一起改；呼叫的人給的資料夾本身不動。
+        os.chmod(directory, 0o755)
+        os.chmod(directory / "blobs", 0o755)
+        os.chmod(directory / "spool.db", 0o644)
+        spool = Spool(directory)
+        assert mode(directory) == 0o755 and mode(spool.blobs) == 0o700 and mode(directory / "spool.db") == 0o600
+        assert spool.blob_path(op).read_bytes() == b"secret"
+        spool.close()
+    finally:
+        os.umask(old_umask)

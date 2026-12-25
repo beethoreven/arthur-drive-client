@@ -9,6 +9,7 @@
 - spool.db：SQLite（WAL）。ops 表一筆寫入一列，照 id 順序送；kv 表放租約、連線狀態、host 的資訊。
 - blobs/：每一筆 put 的內容複本。先寫成 .part、fsync、改名，再寫進資料庫，
   所以資料庫裡有的一筆，內容一定是完整的。
+macOS、Linux 上，這些檔案與 blobs 資料夾都只有自己讀得到：裡面是還沒送出的檔案內容。
 
 一筆寫入的狀態：pending（等著送）→ done（host 收妥）；blocked（host 拒絕，要人處理：重試或丟掉）；
 superseded（同一路徑有更新的寫入，這筆不用送了）；dropped（人工丟掉）。
@@ -177,6 +178,18 @@ def _fsync_dir(path: Path) -> None:
             os.close(fd)
 
 
+def _only_me(path: Path, mode: int) -> None:
+    """權限改成只有自己能用（舊版建的也一起改）。Windows 靠家目錄本身的權限；改不了（例如不是自己的）就算了。"""
+    if os.name != "nt":
+        with contextlib.suppress(OSError):
+            os.chmod(path, mode)
+
+
+def _open_private(path: Path, flags: int) -> int:
+    """建立只有自己讀得到的檔案（一建立就是，不是建好才改）。"""
+    return os.open(str(path), flags | os.O_CREAT | getattr(os, "O_BINARY", 0), 0o600)
+
+
 class Spool:
     def __init__(
         self,
@@ -187,12 +200,19 @@ class Spool:
     ) -> None:
         self.directory = Path(directory)
         self.blobs = self.directory / "blobs"
-        self.blobs.mkdir(parents=True, exist_ok=True)
+        # 這個資料夾可能是呼叫的人給的、裡面還有別的東西：已經在的不改它的權限，只改自己的檔案與 blobs。
+        self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self.blobs.mkdir(mode=0o700, exist_ok=True)
+        _only_me(self.blobs, 0o700)
+        database = self.directory / "spool.db"
+        os.close(_open_private(database, os.O_RDWR))  # 空的檔案就是新的資料庫；-wal、-shm 跟著它的權限
+        for name in ("spool.db", "spool.db-wal", "spool.db-shm"):
+            _only_me(self.directory / name, 0o600)
         self.limit = limit
         self._clock = clock
         self._lock = threading.RLock()
         self._conn: Optional[sqlite3.Connection] = sqlite3.connect(
-            str(self.directory / "spool.db"), timeout=LOCK_TIMEOUT, isolation_level=None, check_same_thread=False
+            str(database), timeout=LOCK_TIMEOUT, isolation_level=None, check_same_thread=False
         )
         self._conn.row_factory = sqlite3.Row
         try:
@@ -261,7 +281,7 @@ class Spool:
         digest = hashlib.sha256()
         size = 0
         try:
-            with open(part, "xb") as out:
+            with os.fdopen(_open_private(part, os.O_WRONLY | os.O_EXCL), "wb") as out:
                 for chunk in _chunks(source):
                     size += len(chunk)
                     if used + size > self.limit:

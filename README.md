@@ -59,7 +59,7 @@ arthur-drive/                      （專案外層，本身不部署）
 
 ```
 ~/.arthur-drive/<設定名稱>/          （每個設定名稱一份，預設 default）
-├── profile.json                    網址與金鑰（macOS／Linux 上權限設成只有自己讀得到）
+├── profile.json                    網址與金鑰（macOS／Linux 上權限設成只有自己讀得到，下面的佇列也是）
 └── spool/
     ├── spool.db                    SQLite（WAL）：ops 表一筆寫入一列；kv 表放租約、連線狀態、host 的資訊
     └── blobs/                      每一筆 put 的內容複本，送達後刪掉

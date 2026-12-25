@@ -32,6 +32,7 @@ PROFILE_FILE = "profile.json"
 
 _PROFILE_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$")
 _KEY_PATTERN = re.compile(r"^[A-Za-z0-9_-]{16,200}$")
+_THIS_COMPUTER = ("localhost", "127.0.0.1", "::1")
 
 PathLike = Union[str, "os.PathLike[str]"]
 
@@ -77,6 +78,11 @@ def check_url(url: str) -> str:
         raise ConfigError(f"網址的格式不對：{url!r}") from None
     if parts.scheme not in ("http", "https") or not parts.hostname:
         raise ConfigError(f"網址要像 https://主機名稱.tailnet.ts.net 這樣：{url!r}")
+    if parts.scheme == "http" and parts.hostname not in _THIS_COMPUTER:
+        raise ConfigError(
+            f"網址要用 https://：金鑰會跟著每個請求送出去，http:// 沒有加密，也確認不了對方是誰"
+            f"（只有連到這台電腦自己，例如 http://localhost，才可以用）：{url!r}"
+        )
     if parts.query or parts.fragment or parts.username or parts.password:
         raise ConfigError("網址裡不要放帳號密碼、? 或 # 後面的東西（金鑰另外給）")
     return url

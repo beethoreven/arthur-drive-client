@@ -30,10 +30,19 @@ def test_profile_roundtrip(clean_env):
     assert config.load_profile("missing") is None
 
 
-@pytest.mark.parametrize("url", ["host:8443", "ftp://host", "https://", "https://u:p@host", "https://host/?a=1", "https://host:99999"])
+@pytest.mark.parametrize(
+    "url",
+    ["host:8443", "ftp://host", "https://", "https://u:p@host", "https://host/?a=1", "https://host:99999",
+     "http://host.tailnet.ts.net", "http://192.168.43.20:47421", "http://localhost.example.com"],
+)
 def test_bad_urls(url):
     with pytest.raises(ConfigError):
         config.check_url(url)
+
+
+@pytest.mark.parametrize("url", ["http://localhost:47421", "http://127.0.0.1:47421", "http://[::1]:47421"])
+def test_unencrypted_urls_are_only_for_this_computer(url):
+    assert config.check_url(url + "/") == url
 
 
 @pytest.mark.parametrize("key", ["", "short", "has space in it 12345", "ad_" + "x" * 300])
